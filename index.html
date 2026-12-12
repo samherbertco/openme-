@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Invisible String</title>
+<style>
+*{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#e7ded1} body{display:grid;place-items:center;min-height:100dvh} canvas{display:block;width:100vw;height:auto;max-height:100dvh;touch-action:manipulation} button{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));right:12px;border:0;background:transparent;color:#888;padding:10px;font:11px monospace;opacity:0} button:focus-visible{opacity:1;outline:1px solid #888}
+button{opacity:.45} button:hover,button:focus-visible{opacity:1}
+</style>
+</head>
+<body>
+<canvas id="art" role="img" aria-label="Two softly glowing ASCII hands, connected by a gently moving red thread."></canvas>
+<button id="toggle" aria-label="Pause animation">Pause</button>
+<script>
+'use strict';
+const HAND=["0000000000000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000000000000", "000000000000000000000000000000000357899986556899a998642000000000000000000", "0000000000000000000000000000469bdeeeeeeeeeeeeeeeeeeeeddb96300000000000000", "0000000000000033456678899acdeeeeeeeeeeeeeeeeeeeeddddddeeeedb8400000000000", "6778899abbccddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeedddddddddddddddca6100000000", "eeeeeeeeeeeeeeeeeeeddddddddddddddddddddddddddddddc878abbcccccddcb50000000", "ddddddddddddddddddddddddddddddddccccccccccdddddddc840002469bcccbbb7000000", "ddddddddddddddddddccccccccccccccdddddddccccccccddeedc830000259bbbbb700000", "ddccccccccccccccccccccccccdcddccccccccccccccddddddddeeda5000005aaaaa50000", "cccccccccccccccccccccccccccccbccbccccccccccbaabcddddccddda500003899960000", "ccccccccccccccccccccccccccccceeedcbbbbbbddedc963469bcccccdc93000056620000", "cbbbbbbbbbbbbbbbbbbbbbbbbbbaefeeeeecabcbcddeedda500148bcbccbb600000000000", "bbbbbbbbbbbbbbbbbbbbbbbbaaaabeeeeeeedbdddbbcddddcb500037bbaabb70000000000", "99888877766666666677889aaaaaabeeddddedcccdcbacccccc8200039aaaaa5000000000", "0000000000000000000000024677889dedddddddcbbcbabbcbbc91000179a9a8000000000", "00000000000000000000000000000004487dccccddcbbb9aaaaab60000058884000000000", "00000000000000000000000000000000000655c98cccbbbba945500000000100000000000", "0000000000000000000000000000000000000044088888b88400000000000000000000000", "0000000000000000000000000000000000000000000000800000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000000000000"];
+const canvas=document.getElementById('art'), ctx=canvas.getContext('2d'), button=document.getElementById('toggle');
+const W=860,H=400, DX=5.5,DY=9;
+const GLYPHS=' .,:;irsxX253hM@';
+const pixels=[];
+for(let y=0;y<HAND.length;y++)for(let x=0;x<HAND[y].length;x++){
+  const q=parseInt(HAND[y][x],16);if(q<3)continue;
+  const b=q/15; pixels.push({x:x*DX,y:y*DY,c:GLYPHS[q],q,color:`rgb(${Math.round(100+155*b)},${Math.round(94+155*b)},${Math.round(83+150*b)})`});
+}
+let time=0,last=null,paused=false;
+let raf=null;
+function resize(){
+ const s=Math.min(window.innerWidth/W,window.innerHeight/H);const d=Math.min(3,window.devicePixelRatio||1);
+ canvas.style.width=(W*s)+'px';canvas.style.height=(H*s)+'px';canvas.width=Math.round(W*s*d);canvas.height=Math.round(H*s*d);
+ ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);draw(time);
+}
+const PERIOD=8;
+function poses(t){
+ const phase=t*Math.PI*2/PERIOD;
+ const reach=.5-.5*Math.cos(phase);
+ return [
+ {x:-32+63*reach,y:72+23*Math.sin(phase),a:.075*Math.sin(phase)-.035*reach,flip:1},
+ {x:892-63*reach,y:45-24*Math.sin(phase),a:-.12-.085*Math.sin(phase)+.035*reach,flip:-1}
+ ];
+}
+function transform(p,x,y){const px=p.flip*x,py=y;return {x:p.x+px*Math.cos(p.a)-py*Math.sin(p.a),y:p.y+px*Math.sin(p.a)+py*Math.cos(p.a)};}
+function drawHand(p,t,offset){
+ ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.a);ctx.scale(p.flip,1);ctx.font='10px "Courier New", monospace';ctx.textBaseline='top';
+ for(const g of pixels){const shimmer=.93+.07*Math.sin(t*.8+g.x*.014+g.y*.022+offset);ctx.globalAlpha=shimmer;ctx.fillStyle=g.color;
+ // Keep the glyphs themselves readable, even on the mirrored hand.
+ if(p.flip<0){ctx.save();ctx.translate(g.x+DX,g.y);ctx.scale(-1,1);ctx.fillText(g.c,0,0);ctx.restore();}else ctx.fillText(g.c,g.x,g.y);
+ }
+ ctx.restore();
+}
+function loop(p,front){
+ // A smaller, more delicate wrap around each pinky.
+ const cx=248,cy=221,rx=5.2,ry=6.8;
+ ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.a);ctx.scale(p.flip,1);ctx.translate(cx,cy);ctx.rotate(-.64);
+ ctx.strokeStyle=front?'#ff6b86':'#7d1428';
+ ctx.lineWidth=front?1.4:1.05;
+ ctx.lineCap='round';
+ ctx.shadowColor=front?'rgba(255,95,135,.58)':'transparent';
+ ctx.shadowBlur=front?3.5:0;
+ ctx.beginPath();
+ ctx.ellipse(0,0,rx,ry,0,front?.10:Math.PI+.14,front?Math.PI-.30:2*Math.PI-.20);
+ ctx.stroke();
+ ctx.restore();
+}
+function cubic(a,b,c,d,u){
+ const v=1-u;
+ return v*v*v*a + 3*v*v*u*b + 3*v*u*u*c + u*u*u*d;
+}
+function cubicDeriv(a,b,c,d,u){
+ const v=1-u;
+ return 3*v*v*(b-a) + 6*v*u*(c-b) + 3*u*u*(d-c);
+}
+function threadPath(a,b,t){
+ const phase=t*Math.PI*2/PERIOD;
+ const reach=.5-.5*Math.cos(phase);
+ const dx=b.x-a.x;
+ const sag=12+32*reach;
+ const liftA=3.8, liftB=2.7;
+ const sway=4.6*Math.sin(phase*1.45);
+ const cp1={x:a.x+dx*.27,y:a.y+liftA+sag*.76+sway};
+ const cp2={x:b.x-dx*.24,y:b.y+liftB+sag*.66-sway*.42};
+ const pts=[];
+ for(let i=0;i<=96;i++){
+   const u=i/96;
+   let x=cubic(a.x,cp1.x,cp2.x,b.x,u);
+   let y=cubic(a.y,cp1.y,cp2.y,b.y,u);
+   const tx=cubicDeriv(a.x,cp1.x,cp2.x,b.x,u);
+   const ty=cubicDeriv(a.y,cp1.y,cp2.y,b.y,u);
+   const len=Math.hypot(tx,ty)||1;
+   const nx=-ty/len, ny=tx/len;
+   const flutter=(Math.sin(u*Math.PI)*Math.sin(phase*2.08+u*6.0)*1.05)+(Math.sin(phase*3.4+u*14.0)*.16);
+   x+=nx*flutter; y+=ny*flutter;
+   pts.push({x,y,u});
+ }
+ return pts;
+}
+function strokeThread(points,color,width,alpha,shadowBlur=0,shadowColor='transparent'){
+ ctx.save();
+ ctx.strokeStyle=color; ctx.lineCap='round'; ctx.lineJoin='round'; ctx.globalAlpha=alpha;
+ ctx.shadowBlur=shadowBlur; ctx.shadowColor=shadowColor;
+ for(let i=1;i<points.length;i++){
+   const p0=points[i-1], p1=points[i];
+   const taper=.86 + .14*Math.sin(p1.u*Math.PI);
+   ctx.lineWidth=width*taper;
+   ctx.beginPath(); ctx.moveTo(p0.x,p0.y); ctx.lineTo(p1.x,p1.y); ctx.stroke();
+ }
+ ctx.restore();
+}
+function drawString(a,b,t){
+ const pts=threadPath(a,b,t);
+ // soft outer rose glow
+ strokeThread(pts,'rgba(120,14,34,1)',5.4,.18,12,'rgba(255,84,120,.24)');
+ // warm crimson body
+ strokeThread(pts,'rgba(192,22,56,1)',2.55,.97,3.2,'rgba(255,68,112,.34)');
+ // rosy highlight
+ strokeThread(pts,'rgba(255,122,156,1)',1.0,.82,0);
+ // tiny light-catching glints for a subtle romantic feel
+ ctx.save();
+ for(let i=14;i<pts.length-14;i+=17){
+   const p=pts[i];
+   const tw=.45+.55*Math.sin(t*3.2+i*.21);
+   ctx.fillStyle=`rgba(255, ${Math.round(172+40*tw)}, ${Math.round(185+35*tw)}, ${0.10+0.11*tw})`;
+   ctx.beginPath();
+   ctx.arc(p.x,p.y,0.8+0.55*tw,0,Math.PI*2);
+   ctx.fill();
+ }
+ ctx.restore();
+}
+function draw(t){
+ ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+ const [left,right]=poses(t);
+ const a=transform(left,252,223),b=transform(right,259,221);
+ loop(left,false);loop(right,false);drawHand(left,t,0);drawHand(right,t,1.2);drawString(a,b,t);loop(left,true);loop(right,true);
+}
+function frame(now){raf=null;if(paused)return;if(last!==null)time+=Math.min(.05,(now-last)/1000);last=now;draw(time);raf=requestAnimationFrame(frame);}
+function toggle(){paused=!paused;button.textContent=paused?'Play':'Pause';button.setAttribute('aria-label',paused?'Play animation':'Pause animation');if(paused){if(raf!==null)cancelAnimationFrame(raf);raf=null;}else{last=null;raf=requestAnimationFrame(frame);}}
+button.addEventListener('click',toggle);window.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target!==button){e.preventDefault();toggle();}});window.addEventListener('resize',resize);document.addEventListener('visibilitychange',()=>{last=null;});resize();raf=requestAnimationFrame(frame);
+</script>
+</body>
+</html>
